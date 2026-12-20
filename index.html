@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Избранное</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+  <!-- Подключаем официальную библиотеку Supabase через CDN (без npm и сборки) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+  <!-- 1. ЭКРАН АВТОРИЗАЦИИ -->
+  <main id="auth-screen" class="auth-screen">
+    <div class="auth-card">
+      <div class="auth-logo">
+        <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+        </svg>
+      </div>
+      <h1>Избранное</h1>
+      <p class="auth-subtitle">Личные заметки и файлы</p>
+
+      <form id="login-form" class="auth-form">
+        <div class="field">
+          <label for="email-input">Email</label>
+          <input type="email" id="email-input" placeholder="you@example.com" autocomplete="email" required>
+        </div>
+
+        <div class="field">
+          <label for="password-input">Пароль</label>
+          <input type="password" id="password-input" placeholder="••••••••" autocomplete="current-password" required>
+        </div>
+
+        <div id="auth-error" class="auth-error hidden"></div>
+
+        <button type="submit" id="login-btn" class="btn-primary">Войти</button>
+      </form>
+    </div>
+  </main>
+
+  <!-- 2. ЭКРАН МЕССЕНДЖЕРА (скрыт до входа) -->
+  <div id="app-screen" class="app-screen hidden">
+
+    <!-- Оверлей при перетаскивании файла мышкой (Drag-and-Drop) -->
+    <div id="drop-overlay" class="drop-overlay hidden">
+      <div class="drop-box">
+        <svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="17 8 12 3 7 8"></polyline>
+          <line x1="12" y1="3" x2="12" y2="15"></line>
+        </svg>
+        <p>Отпустите файл, чтобы отправить в Избранное</p>
+      </div>
+    </div>
+
+    <!-- Шапка -->
+    <header class="app-header">
+      <div class="header-left">
+        <div class="header-avatar">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+          </svg>
+        </div>
+        <div>
+          <div class="header-title">Избранное</div>
+          <div class="header-status">
+            <span id="realtime-dot" class="status-dot"></span>
+            <span id="realtime-text">подключение...</span>
+          </div>
+        </div>
+      </div>
+      <button type="button" id="logout-btn" class="btn-logout" title="Выйти из аккаунта">Выйти</button>
+    </header>
+
+    <!-- Лента сообщений -->
+    <section id="messages-container" class="messages-container">
+      <div id="empty-state" class="empty-state hidden">
+        <p>Здесь пока пусто.</p>
+        <span>Напишите заметку, вставьте ссылку или перетащите сюда любой файл.</span>
+      </div>
+      <div id="messages-list" class="messages-list"></div>
+    </section>
+
+    <!-- Индикатор загрузки файла -->
+    <div id="upload-status" class="upload-status hidden">Загрузка файла...</div>
+
+    <!-- Панель ввода сообщения -->
+    <form id="composer-form" class="composer">
+      <input type="file" id="file-input" multiple class="hidden">
+
+      <button type="button" id="attach-btn" class="icon-btn" title="Прикрепить файл">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
+        </svg>
+      </button>
+
+      <textarea
+        id="message-input"
+        rows="1"
+        placeholder="Написать заметку..."
+        autocomplete="off"
+      ></textarea>
+
+      <button type="submit" id="send-btn" class="icon-btn send-btn" title="Отправить">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="22" y1="2" x2="11" y2="13"></line>
+          <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+        </svg>
+      </button>
+    </form>
+
+  </div>
+
+  <script src="./app.js"></script>
+  <script>
+    // Регистрируем Service Worker только на веб-сервере (HTTPS), чтобы не мешало локальному открытию file://
+    if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js')
+          .catch((err) => console.warn('Ошибка регистрации Service Worker:', err));
+      });
+    }
+  </script>
+</body>
+</html>

@@ -65,7 +65,6 @@ function formatFileSize(bytes) {
 }
 
 function sanitizeFileName(fileName) {
-  // Оставляем безопасные символы для пути в Storage, оригинальное имя сохранится в БД
   const dotIndex = fileName.lastIndexOf('.');
   const namePart = dotIndex !== -1 ? fileName.slice(0, dotIndex) : fileName;
   const extPart = dotIndex !== -1 ? fileName.slice(dotIndex) : '';
@@ -233,7 +232,6 @@ async function loadMessages() {
 }
 
 function renderMessage(msg) {
-  // Защита от дублей (когда сообщение уже добавлено локально и прилетело по Realtime)
   if (document.getElementById(`msg-${msg.id}`)) {
     return;
   }
@@ -244,9 +242,7 @@ function renderMessage(msg) {
   bubble.className = 'message-bubble';
   bubble.id = `msg-${msg.id}`;
 
-  // Если к сообщению прикреплён файл
   if (msg.file_path) {
-    // Превью для изображений через временную подписанную ссылку (Signed URL)
     if (msg.mime_type && msg.mime_type.startsWith('image/')) {
       const img = document.createElement('img');
       img.className = 'message-image';
@@ -264,7 +260,6 @@ function renderMessage(msg) {
         });
     }
 
-    // Карточка файла с кнопкой «Скачать»
     const fileCard = document.createElement('div');
     fileCard.className = 'file-card';
 
@@ -304,7 +299,6 @@ function renderMessage(msg) {
     bubble.appendChild(fileCard);
   }
 
-  // Текст заметки / ссылки
   if (msg.content) {
     const textEl = document.createElement('div');
     textEl.className = 'message-text';
@@ -312,7 +306,6 @@ function renderMessage(msg) {
     bubble.appendChild(textEl);
   }
 
-  // Время и кнопка удаления
   const meta = document.createElement('div');
   meta.className = 'message-meta';
 
@@ -380,7 +373,6 @@ async function handleFilesUpload(fileList) {
     const safeFileName = sanitizeFileName(file.name);
     const filePath = `${currentUser.id}/${Date.now()}_${safeFileName}`;
 
-    // 1. Загружаем сам файл в приватный бакет 'files'
     const { error: uploadError } = await supabaseClient.storage
       .from('files')
       .upload(filePath, file, {
@@ -392,7 +384,6 @@ async function handleFilesUpload(fileList) {
       continue;
     }
 
-    // 2. Сохраняем запись о файле в таблицу messages
     const { data, error: dbError } = await supabaseClient
       .from('messages')
       .insert({
@@ -549,6 +540,45 @@ appScreen.addEventListener('drop', async (e) => {
 // Запрещаем браузеру открывать файл, если его случайно бросили мимо области
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => e.preventDefault());
+
+// Вставка скриншотов (Win + Shift + S) и файлов из буфера обмена по Ctrl + V
+document.addEventListener('paste', async (e) => {
+  if (!currentUser || appScreen.classList.contains('hidden')) return;
+
+  const clipboardData = e.clipboardData;
+  if (!clipboardData) return;
+
+  let pastedFiles = Array.from(clipboardData.files || []);
+
+  if (pastedFiles.length === 0 && clipboardData.items) {
+    for (const item of clipboardData.items) {
+      if (item.kind === 'file') {
+        const f = item.getAsFile();
+        if (f) pastedFiles.push(f);
+      }
+    }
+  }
+
+  const hasPlainText = Boolean(clipboardData.getData('text/plain'));
+  if (pastedFiles.length > 0 && !hasPlainText) {
+    e.preventDefault();
+
+    const preparedFiles = pastedFiles.map((file) => {
+      if (!file.name || file.name === 'image.png') {
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
+        const ext = file.type === 'image/jpeg' ? 'jpg' : 'png';
+        return new File([file], `screenshot_${stamp}.${ext}`, {
+          type: file.type || 'image/png'
+        });
+      }
+      return file;
+    });
+
+    await handleFilesUpload(preparedFiles);
+  }
+});
 
 // Запуск приложения
 initAuth();

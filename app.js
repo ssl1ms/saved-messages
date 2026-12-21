@@ -54,7 +54,7 @@ const confirmCancelBtn = document.getElementById('confirm-cancel-btn');
 const confirmOkBtn = document.getElementById('confirm-ok-btn');
 const toastContainer = document.getElementById('toast-container');
 
-// === СОСТОЯНИЕ ПРИЛОЖЕНИЯ ===
+// === СОСТОЯНИЕ ===
 let currentUser = null;
 let realtimeChannel = null;
 let dragCounter = 0;
@@ -65,7 +65,7 @@ let editingMessageId = null;
 let pendingDeleteMsg = null;
 let lightboxMsg = null;
 
-const signedUrlCache = new Map(); // filePath -> { url, expiresAt }
+const signedUrlCache = new Map();
 
 // === УТИЛИТЫ ===
 function showToast(message, type = 'info') {
@@ -158,7 +158,7 @@ function sanitizeFileName(fileName) {
 }
 
 function isNearBottom() {
-  const threshold = 140;
+  const threshold = 150;
   return (
     messagesContainer.scrollHeight -
       messagesContainer.scrollTop -
@@ -185,6 +185,18 @@ function updateScrollButton() {
 function autoResizeTextarea() {
   messageInput.style.height = 'auto';
   messageInput.style.height = Math.min(messageInput.scrollHeight, 140) + 'px';
+}
+
+function updateFilterGlider() {
+  const glider = filterChips.querySelector('.filter-glider');
+  const activeBtn = filterChips.querySelector('.filter-chip.active');
+  if (!glider || !activeBtn) return;
+
+  const width = activeBtn.offsetWidth;
+  if (width === 0) return;
+
+  glider.style.width = `${width}px`;
+  glider.style.transform = `translateX(${activeBtn.offsetLeft}px)`;
 }
 
 function showAuthError(message) {
@@ -290,7 +302,7 @@ logoutBtn.addEventListener('click', async () => {
   await supabaseClient.auth.signOut();
 });
 
-// === REALTIME (WEBSOCKETS) ===
+// === REALTIME ===
 function subscribeToRealtime() {
   unsubscribeFromRealtime();
 
@@ -664,6 +676,7 @@ function startEdit(msg) {
   editingMessageId = msg.id;
   editPreviewText.textContent = msg.content || msg.file_name || 'Файл';
   editBanner.classList.remove('hidden');
+  appScreen.classList.add('editing-open');
   messageInput.value = msg.content || '';
   autoResizeTextarea();
   messageInput.focus();
@@ -672,6 +685,7 @@ function startEdit(msg) {
 function cancelEdit() {
   editingMessageId = null;
   editBanner.classList.add('hidden');
+  appScreen.classList.remove('editing-open');
   editPreviewText.textContent = '';
   restoreDraft();
 }
@@ -828,7 +842,7 @@ async function downloadFile(msg, buttonEl) {
   URL.revokeObjectURL(blobUrl);
 }
 
-// === ПОДТВЕРЖДЕНИЕ И УДАЛЕНИЕ ===
+// === УДАЛЕНИЕ ===
 function requestDeleteMessage(msg) {
   pendingDeleteMsg = msg;
   confirmText.textContent = msg.file_name
@@ -922,8 +936,10 @@ searchToggleBtn.addEventListener('click', () => {
   const isOpen = !searchBar.classList.contains('hidden');
   searchBar.classList.toggle('hidden', isOpen);
   searchToggleBtn.classList.toggle('active', !isOpen);
+  appScreen.classList.toggle('search-open', !isOpen);
 
   if (!isOpen) {
+    requestAnimationFrame(updateFilterGlider);
     searchInput.focus();
   } else if (searchQuery || activeFilter !== 'all') {
     searchQuery = '';
@@ -958,10 +974,13 @@ filterChips.addEventListener('click', (e) => {
   filterChips.querySelectorAll('.filter-chip').forEach((el) => {
     el.classList.toggle('active', el === btn);
   });
+  updateFilterGlider();
   renderAllMessages();
 });
 
-// === ОБРАБОТЧИКИ КОМПОЗЕРА, СКРОЛЛА И КЛАВИШ ===
+window.addEventListener('resize', updateFilterGlider);
+
+// === КОМПОЗЕР, СКРОЛЛ И ГОРЯЧИЕ КЛАВИШИ ===
 messagesContainer.addEventListener('scroll', updateScrollButton);
 scrollBottomBtn.addEventListener('click', () => scrollToBottom());
 
@@ -1059,7 +1078,7 @@ appScreen.addEventListener('drop', async (e) => {
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => e.preventDefault());
 
-// Вставка скриншотов и файлов из буфера по Ctrl+V
+// Вставка скриншотов по Ctrl+V
 document.addEventListener('paste', async (e) => {
   if (!currentUser || appScreen.classList.contains('hidden')) return;
 
@@ -1097,5 +1116,4 @@ document.addEventListener('paste', async (e) => {
   }
 });
 
-// Запуск приложения
 initAuth();

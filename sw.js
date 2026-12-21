@@ -1,4 +1,4 @@
-const CACHE_NAME = 'saved-messages-v2';
+const CACHE_NAME = 'saved-messages-v3';
 const APP_SHELL = [
   './',
   './index.html',

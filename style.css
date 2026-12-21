@@ -1517,3 +1517,31 @@ html, body {
   from { opacity: 0; }
   to { opacity: 1; }
 }
+/* --- НОВЫЙ СТИЛЬ ИКОНОК В ИНТЕРФЕЙСЕ --- */
+.auth-logo {
+  width: 88px;
+  height: 88px;
+  padding: 0;
+  border-radius: 20px;
+  overflow: hidden;
+  background: transparent;
+  border: none;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.65);
+}
+
+.auth-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.header-avatar {
+  border-radius: 12px;
+  background: linear-gradient(145deg, rgba(46, 52, 60, 0.85), rgba(16, 18, 22, 0.92));
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow:
+    0 6px 14px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+}

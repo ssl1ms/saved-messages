@@ -1,4 +1,4 @@
-const CACHE_NAME = 'saved-messages-v4';
+const CACHE_NAME = 'saved-messages-v6';
 const APP_SHELL = [
   './',
   './index.html',
@@ -6,7 +6,8 @@ const APP_SHELL = [
   './app.js',
   './manifest.json',
   './icon-192.png',
-  './icon-512.png'
+  './icon-512.png',
+  './icon-maskable-512.png'
 ];
 
 self.addEventListener('install', (event) => {

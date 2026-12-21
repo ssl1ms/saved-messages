@@ -1,7 +1,7 @@
 // === НАСТРОЙКИ ПОДКЛЮЧЕНИЯ К SUPABASE ===
-// Вставьте сюда ваши ключи из Шага 1.5 (кавычки не удаляйте, URL без /rest/v1!)
 const SUPABASE_URL = 'https://khcbqltoxdsmmwlqkjsh.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_Oye_U6uSCsrXR8E-zm9YVw_1oOyQ1uR';
+const DRAFT_KEY = 'saved_messages_draft_v1';
 
 const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
@@ -11,13 +11,26 @@ const appScreen = document.getElementById('app-screen');
 const loginForm = document.getElementById('login-form');
 const emailInput = document.getElementById('email-input');
 const passwordInput = document.getElementById('password-input');
+const togglePasswordBtn = document.getElementById('toggle-password-btn');
 const authError = document.getElementById('auth-error');
 const loginBtn = document.getElementById('login-btn');
 const logoutBtn = document.getElementById('logout-btn');
 
+const searchToggleBtn = document.getElementById('search-toggle-btn');
+const searchBar = document.getElementById('search-bar');
+const searchInput = document.getElementById('search-input');
+const searchClearBtn = document.getElementById('search-clear-btn');
+const filterChips = document.getElementById('filter-chips');
+
 const messagesContainer = document.getElementById('messages-container');
 const messagesList = document.getElementById('messages-list');
 const emptyState = document.getElementById('empty-state');
+const searchEmptyState = document.getElementById('search-empty-state');
+const scrollBottomBtn = document.getElementById('scroll-bottom-btn');
+
+const editBanner = document.getElementById('edit-banner');
+const editPreviewText = document.getElementById('edit-preview-text');
+const cancelEditBtn = document.getElementById('cancel-edit-btn');
 
 const composerForm = document.getElementById('composer-form');
 const messageInput = document.getElementById('message-input');
@@ -29,32 +42,103 @@ const dropOverlay = document.getElementById('drop-overlay');
 const realtimeDot = document.getElementById('realtime-dot');
 const realtimeText = document.getElementById('realtime-text');
 
+const lightbox = document.getElementById('lightbox');
+const lightboxImg = document.getElementById('lightbox-img');
+const lightboxCaption = document.getElementById('lightbox-caption');
+const lightboxDownloadBtn = document.getElementById('lightbox-download-btn');
+const lightboxCloseBtn = document.getElementById('lightbox-close-btn');
+
+const confirmModal = document.getElementById('confirm-modal');
+const confirmText = document.getElementById('confirm-text');
+const confirmCancelBtn = document.getElementById('confirm-cancel-btn');
+const confirmOkBtn = document.getElementById('confirm-ok-btn');
+const toastContainer = document.getElementById('toast-container');
+
+// === СОСТОЯНИЕ ПРИЛОЖЕНИЯ ===
 let currentUser = null;
 let realtimeChannel = null;
 let dragCounter = 0;
+let allMessages = [];
+let searchQuery = '';
+let activeFilter = 'all';
+let editingMessageId = null;
+let pendingDeleteMsg = null;
+let lightboxMsg = null;
 
-// === ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ===
+const signedUrlCache = new Map(); // filePath -> { url, expiresAt }
+
+// === УТИЛИТЫ ===
+function showToast(message, type = 'info') {
+  const toast = document.createElement('div');
+  toast.className = `toast ${type}`;
+  toast.textContent = message;
+  toastContainer.appendChild(toast);
+
+  setTimeout(() => {
+    toast.remove();
+  }, 2600);
+}
+
 function escapeHtml(text) {
-  const div = document.createElement('div');
-  div.textContent = text;
-  return div.innerHTML;
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function formatTextWithLinks(text) {
   const safeText = escapeHtml(text);
   const urlRegex = /(https?:\/\/[^\s<]+)/g;
-  return safeText.replace(
-    urlRegex,
-    '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>'
-  );
+
+  return safeText.replace(urlRegex, (rawUrl) => {
+    let cleanUrl = rawUrl;
+    let trailing = '';
+
+    while (/[.,!?;:)\]]$/.test(cleanUrl)) {
+      if (
+        cleanUrl.endsWith(')') &&
+        (cleanUrl.match(/\(/g) || []).length >= (cleanUrl.match(/\)/g) || []).length
+      ) {
+        break;
+      }
+      trailing = cleanUrl.slice(-1) + trailing;
+      cleanUrl = cleanUrl.slice(0, -1);
+    }
+
+    return `<a href="${cleanUrl}" target="_blank" rel="noopener noreferrer">${cleanUrl}</a>${trailing}`;
+  });
 }
 
 function formatTime(isoString) {
-  const date = new Date(isoString);
-  return date.toLocaleTimeString('ru-RU', {
+  return new Date(isoString).toLocaleTimeString('ru-RU', {
     hour: '2-digit',
     minute: '2-digit'
   });
+}
+
+function getDateKey(isoString) {
+  const d = new Date(isoString);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function formatDateLabel(dateKey) {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const date = new Date(y, m - 1, d);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffDays = Math.round((today - date) / 86400000);
+
+  if (diffDays === 0) return 'Сегодня';
+  if (diffDays === 1) return 'Вчера';
+
+  const options = { day: 'numeric', month: 'long' };
+  if (y !== now.getFullYear()) options.year = 'numeric';
+  return date.toLocaleDateString('ru-RU', options);
 }
 
 function formatFileSize(bytes) {
@@ -68,14 +152,39 @@ function sanitizeFileName(fileName) {
   const dotIndex = fileName.lastIndexOf('.');
   const namePart = dotIndex !== -1 ? fileName.slice(0, dotIndex) : fileName;
   const extPart = dotIndex !== -1 ? fileName.slice(dotIndex) : '';
-
   const safeName = namePart.replace(/[^a-zA-Z0-9_-]/g, '_') || 'file';
   const safeExt = extPart.replace(/[^a-zA-Z0-9.]/g, '');
   return `${safeName}${safeExt}`;
 }
 
-function scrollToBottom() {
-  messagesContainer.scrollTop = messagesContainer.scrollHeight;
+function isNearBottom() {
+  const threshold = 140;
+  return (
+    messagesContainer.scrollHeight -
+      messagesContainer.scrollTop -
+      messagesContainer.clientHeight <=
+    threshold
+  );
+}
+
+function scrollToBottom(instant = false) {
+  messagesContainer.scrollTo({
+    top: messagesContainer.scrollHeight,
+    behavior: instant ? 'auto' : 'smooth'
+  });
+}
+
+function updateScrollButton() {
+  if (isNearBottom() || messagesList.children.length === 0) {
+    scrollBottomBtn.classList.add('hidden');
+  } else {
+    scrollBottomBtn.classList.remove('hidden');
+  }
+}
+
+function autoResizeTextarea() {
+  messageInput.style.height = 'auto';
+  messageInput.style.height = Math.min(messageInput.scrollHeight, 140) + 'px';
 }
 
 function showAuthError(message) {
@@ -86,6 +195,26 @@ function showAuthError(message) {
 function hideAuthError() {
   authError.textContent = '';
   authError.classList.add('hidden');
+}
+
+async function getSignedFileUrl(filePath) {
+  const cached = signedUrlCache.get(filePath);
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.url;
+  }
+
+  const { data, error } = await supabaseClient.storage
+    .from('files')
+    .createSignedUrl(filePath, 3600);
+
+  if (!error && data?.signedUrl) {
+    signedUrlCache.set(filePath, {
+      url: data.signedUrl,
+      expiresAt: Date.now() + 50 * 60 * 1000
+    });
+    return data.signedUrl;
+  }
+  return null;
 }
 
 // === АВТОРИЗАЦИЯ ===
@@ -106,12 +235,17 @@ function handleSession(session) {
     authScreen.classList.add('hidden');
     appScreen.classList.remove('hidden');
 
+    restoreDraft();
+
     if (!isSameUser) {
       loadMessages();
       subscribeToRealtime();
     }
   } else {
     currentUser = null;
+    allMessages = [];
+    signedUrlCache.clear();
+    cancelEdit();
     unsubscribeFromRealtime();
     appScreen.classList.add('hidden');
     authScreen.classList.remove('hidden');
@@ -120,6 +254,12 @@ function handleSession(session) {
     realtimeText.textContent = 'не в сети';
   }
 }
+
+togglePasswordBtn.addEventListener('click', () => {
+  const isPassword = passwordInput.type === 'password';
+  passwordInput.type = isPassword ? 'text' : 'password';
+  togglePasswordBtn.classList.toggle('active', isPassword);
+});
 
 loginForm.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -141,7 +281,6 @@ loginForm.addEventListener('submit', async (e) => {
 
   if (error) {
     showAuthError('Неверный email или пароль. Проверьте данные.');
-    console.error('Ошибка входа:', error.message);
   } else {
     passwordInput.value = '';
   }
@@ -162,30 +301,31 @@ function subscribeToRealtime() {
     .channel('saved-messages-realtime')
     .on(
       'postgres_changes',
-      {
-        event: 'INSERT',
-        schema: 'public',
-        table: 'messages'
-      },
+      { event: 'INSERT', schema: 'public', table: 'messages' },
       (payload) => {
         const newMsg = payload.new;
         if (currentUser && newMsg.user_id === currentUser.id) {
-          renderMessage(newMsg);
-          scrollToBottom();
+          upsertMessageInState(newMsg);
         }
       }
     )
     .on(
       'postgres_changes',
-      {
-        event: 'DELETE',
-        schema: 'public',
-        table: 'messages'
-      },
+      { event: 'UPDATE', schema: 'public', table: 'messages' },
+      (payload) => {
+        const updatedMsg = payload.new;
+        if (currentUser && updatedMsg.user_id === currentUser.id) {
+          upsertMessageInState(updatedMsg, true);
+        }
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: 'DELETE', schema: 'public', table: 'messages' },
       (payload) => {
         const deletedId = payload.old?.id;
         if (deletedId) {
-          removeMessageFromDom(deletedId);
+          removeMessageById(deletedId);
         }
       }
     )
@@ -207,7 +347,26 @@ function unsubscribeFromRealtime() {
   }
 }
 
-// === ЧТЕНИЕ И ОТРИСОВКА СООБЩЕНИЙ ===
+// === ФИЛЬТРАЦИЯ И ОТРИСОВКА ===
+function matchesFilter(msg) {
+  const isImage = Boolean(msg.file_path && msg.mime_type?.startsWith('image/'));
+  const isFile = Boolean(msg.file_path && !isImage);
+  const hasLink = Boolean(msg.content && /https?:\/\/[^\s<]+/.test(msg.content));
+
+  if (activeFilter === 'image' && !isImage) return false;
+  if (activeFilter === 'file' && !isFile) return false;
+  if (activeFilter === 'link' && !hasLink) return false;
+
+  if (searchQuery) {
+    const q = searchQuery.toLowerCase();
+    const inText = (msg.content || '').toLowerCase().includes(q);
+    const inFile = (msg.file_name || '').toLowerCase().includes(q);
+    if (!inText && !inFile) return false;
+  }
+
+  return true;
+}
+
 async function loadMessages() {
   const { data, error } = await supabaseClient
     .from('messages')
@@ -215,88 +374,137 @@ async function loadMessages() {
     .order('created_at', { ascending: true });
 
   if (error) {
-    console.error('Ошибка загрузки сообщений:', error.message);
+    showToast('Ошибка загрузки: ' + error.message, 'error');
     return;
   }
 
-  messagesList.innerHTML = '';
-
-  if (!data || data.length === 0) {
-    emptyState.classList.remove('hidden');
-    return;
-  }
-
-  emptyState.classList.add('hidden');
-  data.forEach((msg) => renderMessage(msg));
-  scrollToBottom();
+  allMessages = data || [];
+  renderAllMessages();
+  scrollToBottom(true);
 }
 
-function renderMessage(msg) {
-  if (document.getElementById(`msg-${msg.id}`)) {
+function renderAllMessages() {
+  messagesList.innerHTML = '';
+
+  if (allMessages.length === 0) {
+    emptyState.classList.remove('hidden');
+    searchEmptyState.classList.add('hidden');
+    updateScrollButton();
     return;
   }
 
   emptyState.classList.add('hidden');
+  const filtered = allMessages.filter(matchesFilter);
 
+  if (filtered.length === 0) {
+    searchEmptyState.classList.remove('hidden');
+    updateScrollButton();
+    return;
+  }
+
+  searchEmptyState.classList.add('hidden');
+
+  let lastDateKey = null;
+  filtered.forEach((msg) => {
+    const dateKey = getDateKey(msg.created_at);
+    if (dateKey !== lastDateKey) {
+      appendDateDivider(dateKey);
+      lastDateKey = dateKey;
+    }
+    messagesList.appendChild(createMessageElement(msg));
+  });
+
+  updateScrollButton();
+}
+
+function appendDateDivider(dateKey) {
+  const divider = document.createElement('div');
+  divider.className = 'date-divider';
+  divider.dataset.date = dateKey;
+  divider.textContent = formatDateLabel(dateKey);
+  messagesList.appendChild(divider);
+}
+
+function createMessageElement(msg) {
   const bubble = document.createElement('div');
   bubble.className = 'message-bubble';
   bubble.id = `msg-${msg.id}`;
+  bubble.dataset.date = getDateKey(msg.created_at);
 
   if (msg.file_path) {
-    if (msg.mime_type && msg.mime_type.startsWith('image/')) {
+    const isImage = msg.mime_type && msg.mime_type.startsWith('image/');
+
+    if (isImage) {
+      const imageWrap = document.createElement('div');
+      imageWrap.className = 'image-wrap';
+
       const img = document.createElement('img');
       img.className = 'message-image';
+      img.loading = 'lazy';
       img.alt = msg.file_name || 'Изображение';
-      bubble.appendChild(img);
+      imageWrap.appendChild(img);
 
-      supabaseClient.storage
-        .from('files')
-        .createSignedUrl(msg.file_path, 3600)
-        .then(({ data, error }) => {
-          if (!error && data?.signedUrl) {
-            img.src = data.signedUrl;
-            img.onload = scrollToBottom;
-          }
-        });
+      const dlPill = document.createElement('button');
+      dlPill.type = 'button';
+      dlPill.className = 'image-download-pill';
+      dlPill.textContent = '↓';
+      dlPill.title = `Скачать ${msg.file_name || 'фото'}`;
+      dlPill.addEventListener('click', (e) => {
+        e.stopPropagation();
+        downloadFile(msg, dlPill);
+      });
+      imageWrap.appendChild(dlPill);
+
+      bubble.appendChild(imageWrap);
+
+      const wasAtBottom = isNearBottom();
+      getSignedFileUrl(msg.file_path).then((url) => {
+        if (!url) return;
+        img.src = url;
+        img.onload = () => {
+          if (wasAtBottom) scrollToBottom(true);
+        };
+        img.addEventListener('click', () => openLightbox(url, msg));
+      });
+    } else {
+      const fileCard = document.createElement('div');
+      fileCard.className = 'file-card';
+
+      const fileIcon = document.createElement('div');
+      fileIcon.className = 'file-icon';
+      fileIcon.innerHTML = `
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path>
+          <polyline points="13 2 13 9 20 9"></polyline>
+        </svg>
+      `;
+
+      const fileInfo = document.createElement('div');
+      fileInfo.className = 'file-info';
+
+      const fileNameEl = document.createElement('div');
+      fileNameEl.className = 'file-name';
+      fileNameEl.textContent = msg.file_name || 'Файл';
+      fileNameEl.title = msg.file_name || 'Файл';
+
+      const fileSizeEl = document.createElement('div');
+      fileSizeEl.className = 'file-size';
+      fileSizeEl.textContent = formatFileSize(msg.file_size);
+
+      fileInfo.appendChild(fileNameEl);
+      fileInfo.appendChild(fileSizeEl);
+
+      const downloadBtn = document.createElement('button');
+      downloadBtn.type = 'button';
+      downloadBtn.className = 'file-download-btn';
+      downloadBtn.textContent = 'Скачать';
+      downloadBtn.addEventListener('click', () => downloadFile(msg, downloadBtn));
+
+      fileCard.appendChild(fileIcon);
+      fileCard.appendChild(fileInfo);
+      fileCard.appendChild(downloadBtn);
+      bubble.appendChild(fileCard);
     }
-
-    const fileCard = document.createElement('div');
-    fileCard.className = 'file-card';
-
-    const fileIcon = document.createElement('div');
-    fileIcon.className = 'file-icon';
-    fileIcon.innerHTML = `
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path>
-        <polyline points="13 2 13 9 20 9"></polyline>
-      </svg>
-    `;
-
-    const fileInfo = document.createElement('div');
-    fileInfo.className = 'file-info';
-
-    const fileNameEl = document.createElement('div');
-    fileNameEl.className = 'file-name';
-    fileNameEl.textContent = msg.file_name || 'Файл';
-    fileNameEl.title = msg.file_name || 'Файл';
-
-    const fileSizeEl = document.createElement('div');
-    fileSizeEl.className = 'file-size';
-    fileSizeEl.textContent = formatFileSize(msg.file_size);
-
-    fileInfo.appendChild(fileNameEl);
-    fileInfo.appendChild(fileSizeEl);
-
-    const downloadBtn = document.createElement('button');
-    downloadBtn.type = 'button';
-    downloadBtn.className = 'file-download-btn';
-    downloadBtn.textContent = 'Скачать';
-    downloadBtn.addEventListener('click', () => downloadFile(msg, downloadBtn));
-
-    fileCard.appendChild(fileIcon);
-    fileCard.appendChild(fileInfo);
-    fileCard.appendChild(downloadBtn);
-    bubble.appendChild(fileCard);
   }
 
   if (msg.content) {
@@ -309,33 +517,200 @@ function renderMessage(msg) {
   const meta = document.createElement('div');
   meta.className = 'message-meta';
 
-  const timeSpan = document.createElement('span');
-  timeSpan.textContent = formatTime(msg.created_at);
+  const actions = document.createElement('div');
+  actions.className = 'msg-actions';
+
+  if (msg.content) {
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'msg-action-btn';
+    copyBtn.title = 'Копировать текст';
+    copyBtn.innerHTML = `
+      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+      </svg>
+    `;
+    copyBtn.addEventListener('click', () => copyText(msg.content));
+    actions.appendChild(copyBtn);
+  }
+
+  const editBtn = document.createElement('button');
+  editBtn.type = 'button';
+  editBtn.className = 'msg-action-btn';
+  editBtn.title = msg.file_path ? 'Изменить подпись' : 'Редактировать';
+  editBtn.innerHTML = `
+    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+      <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+    </svg>
+  `;
+  editBtn.addEventListener('click', () => startEdit(msg));
+  actions.appendChild(editBtn);
 
   const deleteBtn = document.createElement('button');
   deleteBtn.type = 'button';
-  deleteBtn.className = 'delete-msg-btn';
+  deleteBtn.className = 'msg-action-btn delete';
   deleteBtn.title = 'Удалить';
-  deleteBtn.textContent = '×';
-  deleteBtn.addEventListener('click', () => deleteMessage(msg));
+  deleteBtn.innerHTML = `
+    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <polyline points="3 6 5 6 21 6"></polyline>
+      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+      <path d="M10 11v6"></path>
+      <path d="M14 11v6"></path>
+    </svg>
+  `;
+  deleteBtn.addEventListener('click', () => requestDeleteMessage(msg));
+  actions.appendChild(deleteBtn);
 
+  const timeSpan = document.createElement('span');
+  timeSpan.textContent = formatTime(msg.created_at);
+
+  meta.appendChild(actions);
   meta.appendChild(timeSpan);
-  meta.appendChild(deleteBtn);
   bubble.appendChild(meta);
 
-  messagesList.appendChild(bubble);
+  return bubble;
 }
 
-function removeMessageFromDom(id) {
-  const el = document.getElementById(`msg-${id}`);
-  if (el) el.remove();
+function upsertMessageInState(msg, isUpdate = false) {
+  const idx = allMessages.findIndex((m) => m.id === msg.id);
+  const shouldAutoScroll = isNearBottom();
 
-  if (messagesList.children.length === 0) {
-    emptyState.classList.remove('hidden');
+  if (idx !== -1) {
+    allMessages[idx] = msg;
+    const existingEl = document.getElementById(`msg-${msg.id}`);
+    if (existingEl) {
+      if (matchesFilter(msg)) {
+        existingEl.replaceWith(createMessageElement(msg));
+      } else {
+        removeDomElementOnly(msg.id);
+      }
+    } else if (matchesFilter(msg)) {
+      renderAllMessages();
+    }
+    return;
+  }
+
+  allMessages.push(msg);
+
+  if (isUpdate) {
+    renderAllMessages();
+    return;
+  }
+
+  emptyState.classList.add('hidden');
+  if (!matchesFilter(msg)) return;
+
+  searchEmptyState.classList.add('hidden');
+
+  const dateKey = getDateKey(msg.created_at);
+  const hasDivider = messagesList.querySelector(`.date-divider[data-date="${dateKey}"]`);
+  if (!hasDivider) {
+    appendDateDivider(dateKey);
+  }
+
+  messagesList.appendChild(createMessageElement(msg));
+
+  if (shouldAutoScroll) {
+    scrollToBottom();
+  } else {
+    updateScrollButton();
   }
 }
 
-// === ОТПРАВКА ТЕКСТА ===
+function removeDomElementOnly(id) {
+  const el = document.getElementById(`msg-${id}`);
+  if (!el) return;
+
+  const dateKey = el.dataset.date;
+  el.remove();
+
+  if (dateKey && !messagesList.querySelector(`.message-bubble[data-date="${dateKey}"]`)) {
+    const divider = messagesList.querySelector(`.date-divider[data-date="${dateKey}"]`);
+    if (divider) divider.remove();
+  }
+}
+
+function removeMessageById(id) {
+  allMessages = allMessages.filter((m) => m.id !== id);
+  removeDomElementOnly(id);
+
+  if (editingMessageId === id) {
+    cancelEdit();
+  }
+
+  if (allMessages.length === 0) {
+    emptyState.classList.remove('hidden');
+    searchEmptyState.classList.add('hidden');
+  } else if (messagesList.querySelectorAll('.message-bubble').length === 0) {
+    searchEmptyState.classList.remove('hidden');
+  }
+
+  updateScrollButton();
+}
+
+// === ДЕЙСТВИЯ С ЗАМЕТКАМИ ===
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast('Скопировано', 'success');
+  } catch {
+    showToast('Не удалось скопировать', 'error');
+  }
+}
+
+function startEdit(msg) {
+  editingMessageId = msg.id;
+  editPreviewText.textContent = msg.content || msg.file_name || 'Файл';
+  editBanner.classList.remove('hidden');
+  messageInput.value = msg.content || '';
+  autoResizeTextarea();
+  messageInput.focus();
+}
+
+function cancelEdit() {
+  editingMessageId = null;
+  editBanner.classList.add('hidden');
+  editPreviewText.textContent = '';
+  restoreDraft();
+}
+
+async function saveEditedMessage(newText) {
+  const targetMsg = allMessages.find((m) => m.id === editingMessageId);
+  if (!targetMsg) {
+    cancelEdit();
+    return;
+  }
+
+  const trimmed = newText.trim();
+  if (!trimmed && !targetMsg.file_path) {
+    showToast('Заметка не может быть пустой', 'error');
+    return;
+  }
+
+  const { data, error } = await supabaseClient
+    .from('messages')
+    .update({ content: trimmed || null })
+    .eq('id', editingMessageId)
+    .select()
+    .single();
+
+  if (error) {
+    showToast('Ошибка обновления: ' + error.message, 'error');
+    return;
+  }
+
+  cancelEdit();
+  messageInput.value = '';
+  autoResizeTextarea();
+
+  if (data) {
+    upsertMessageInState(data, true);
+    showToast('Обновлено', 'success');
+  }
+}
+
 async function sendTextMessage(text) {
   if (!currentUser) return;
 
@@ -349,12 +724,15 @@ async function sendTextMessage(text) {
     .single();
 
   if (error) {
-    alert('Не удалось отправить заметку: ' + error.message);
+    showToast('Не удалось отправить: ' + error.message, 'error');
+    messageInput.value = text;
+    saveDraft(text);
+    autoResizeTextarea();
     return;
   }
 
   if (data) {
-    renderMessage(data);
+    upsertMessageInState(data);
     scrollToBottom();
   }
 }
@@ -364,6 +742,13 @@ async function handleFilesUpload(fileList) {
   if (!currentUser || !fileList || fileList.length === 0) return;
 
   const files = Array.from(fileList);
+  let caption = !editingMessageId ? messageInput.value.trim() : '';
+
+  if (caption) {
+    messageInput.value = '';
+    saveDraft('');
+    autoResizeTextarea();
+  }
 
   for (let i = 0; i < files.length; i++) {
     const file = files[i];
@@ -380,15 +765,17 @@ async function handleFilesUpload(fileList) {
       });
 
     if (uploadError) {
-      alert(`Ошибка загрузки файла "${file.name}": ${uploadError.message}`);
+      showToast(`Ошибка загрузки "${file.name}": ${uploadError.message}`, 'error');
       continue;
     }
+
+    const fileCaption = i === 0 && caption ? caption : null;
 
     const { data, error: dbError } = await supabaseClient
       .from('messages')
       .insert({
         user_id: currentUser.id,
-        content: null,
+        content: fileCaption,
         file_path: filePath,
         file_name: file.name,
         file_size: file.size,
@@ -398,12 +785,12 @@ async function handleFilesUpload(fileList) {
       .single();
 
     if (dbError) {
-      alert(`Файл загружен, но не сохранился в ленту: ${dbError.message}`);
+      showToast(`Файл загружен, но не сохранился: ${dbError.message}`, 'error');
       continue;
     }
 
     if (data) {
-      renderMessage(data);
+      upsertMessageInState(data);
       scrollToBottom();
     }
   }
@@ -427,7 +814,7 @@ async function downloadFile(msg, buttonEl) {
   buttonEl.textContent = originalText;
 
   if (error) {
-    alert('Не удалось скачать файл: ' + error.message);
+    showToast('Не удалось скачать файл: ' + error.message, 'error');
     return;
   }
 
@@ -441,9 +828,27 @@ async function downloadFile(msg, buttonEl) {
   URL.revokeObjectURL(blobUrl);
 }
 
-// === УДАЛЕНИЕ СООБЩЕНИЯ (И ФАЙЛА ИЗ STORAGE) ===
-async function deleteMessage(msg) {
+// === ПОДТВЕРЖДЕНИЕ И УДАЛЕНИЕ ===
+function requestDeleteMessage(msg) {
+  pendingDeleteMsg = msg;
+  confirmText.textContent = msg.file_name
+    ? `Файл «${msg.file_name}» будет удалён навсегда.`
+    : 'Заметка будет удалена навсегда.';
+  confirmModal.classList.remove('hidden');
+}
+
+function closeConfirmModal() {
+  pendingDeleteMsg = null;
+  confirmModal.classList.add('hidden');
+}
+
+async function executeDeleteMessage() {
+  const msg = pendingDeleteMsg;
+  closeConfirmModal();
+  if (!msg) return;
+
   if (msg.file_path) {
+    signedUrlCache.delete(msg.file_path);
     const { error: storageError } = await supabaseClient.storage
       .from('files')
       .remove([msg.file_path]);
@@ -459,17 +864,115 @@ async function deleteMessage(msg) {
     .eq('id', msg.id);
 
   if (error) {
-    alert('Не удалось удалить: ' + error.message);
+    showToast('Не удалось удалить: ' + error.message, 'error');
     return;
   }
 
-  removeMessageFromDom(msg.id);
+  removeMessageById(msg.id);
+  showToast('Удалено');
 }
 
-// === ОБРАБОТЧИКИ СОБЫТИЙ ИНТЕРФЕЙСА ===
+confirmCancelBtn.addEventListener('click', closeConfirmModal);
+confirmOkBtn.addEventListener('click', executeDeleteMessage);
+confirmModal.addEventListener('click', (e) => {
+  if (e.target === confirmModal) closeConfirmModal();
+});
+
+// === LIGHTBOX ===
+function openLightbox(url, msg) {
+  lightboxMsg = msg;
+  lightboxImg.src = url;
+  lightboxCaption.textContent = msg.file_name || 'Изображение';
+  lightbox.classList.remove('hidden');
+}
+
+function closeLightbox() {
+  lightbox.classList.add('hidden');
+  lightboxImg.src = '';
+  lightboxMsg = null;
+}
+
+lightboxCloseBtn.addEventListener('click', closeLightbox);
+lightbox.addEventListener('click', (e) => {
+  if (e.target === lightbox) closeLightbox();
+});
+lightboxDownloadBtn.addEventListener('click', () => {
+  if (lightboxMsg) downloadFile(lightboxMsg, lightboxDownloadBtn);
+});
+
+// === ЧЕРНОВИК ===
+function saveDraft(text) {
+  if (editingMessageId) return;
+  if (text) {
+    localStorage.setItem(DRAFT_KEY, text);
+  } else {
+    localStorage.removeItem(DRAFT_KEY);
+  }
+}
+
+function restoreDraft() {
+  if (editingMessageId) return;
+  const draft = localStorage.getItem(DRAFT_KEY) || '';
+  messageInput.value = draft;
+  autoResizeTextarea();
+}
+
+// === ПОИСК И ФИЛЬТРЫ ===
+searchToggleBtn.addEventListener('click', () => {
+  const isOpen = !searchBar.classList.contains('hidden');
+  searchBar.classList.toggle('hidden', isOpen);
+  searchToggleBtn.classList.toggle('active', !isOpen);
+
+  if (!isOpen) {
+    searchInput.focus();
+  } else if (searchQuery || activeFilter !== 'all') {
+    searchQuery = '';
+    activeFilter = 'all';
+    searchInput.value = '';
+    searchClearBtn.classList.add('hidden');
+    filterChips.querySelectorAll('.filter-chip').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.filter === 'all');
+    });
+    renderAllMessages();
+  }
+});
+
+searchInput.addEventListener('input', () => {
+  searchQuery = searchInput.value.trim();
+  searchClearBtn.classList.toggle('hidden', !searchQuery);
+  renderAllMessages();
+});
+
+searchClearBtn.addEventListener('click', () => {
+  searchQuery = '';
+  searchInput.value = '';
+  searchClearBtn.classList.add('hidden');
+  renderAllMessages();
+  searchInput.focus();
+});
+
+filterChips.addEventListener('click', (e) => {
+  const btn = e.target.closest('.filter-chip');
+  if (!btn) return;
+  activeFilter = btn.dataset.filter;
+  filterChips.querySelectorAll('.filter-chip').forEach((el) => {
+    el.classList.toggle('active', el === btn);
+  });
+  renderAllMessages();
+});
+
+// === ОБРАБОТЧИКИ КОМПОЗЕРА, СКРОЛЛА И КЛАВИШ ===
+messagesContainer.addEventListener('scroll', updateScrollButton);
+scrollBottomBtn.addEventListener('click', () => scrollToBottom());
+
+cancelEditBtn.addEventListener('click', () => {
+  cancelEdit();
+  messageInput.focus();
+});
+
 messageInput.addEventListener('input', () => {
-  messageInput.style.height = 'auto';
-  messageInput.style.height = Math.min(messageInput.scrollHeight, 140) + 'px';
+  autoResizeTextarea();
+  saveDraft(messageInput.value);
 });
 
 messageInput.addEventListener('keydown', (e) => {
@@ -480,21 +983,37 @@ messageInput.addEventListener('keydown', (e) => {
   }
 });
 
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (!lightbox.classList.contains('hidden')) {
+      closeLightbox();
+    } else if (!confirmModal.classList.contains('hidden')) {
+      closeConfirmModal();
+    } else if (editingMessageId) {
+      cancelEdit();
+    }
+  }
+});
+
 composerForm.addEventListener('submit', async (e) => {
   e.preventDefault();
+
+  if (editingMessageId) {
+    await saveEditedMessage(messageInput.value);
+    return;
+  }
+
   const text = messageInput.value.trim();
   if (!text) return;
 
   messageInput.value = '';
-  messageInput.style.height = 'auto';
+  saveDraft('');
+  autoResizeTextarea();
 
   await sendTextMessage(text);
 });
 
-// Кнопка «Скрепка»
-attachBtn.addEventListener('click', () => {
-  fileInput.click();
-});
+attachBtn.addEventListener('click', () => fileInput.click());
 
 fileInput.addEventListener('change', async () => {
   if (fileInput.files.length > 0) {
@@ -503,7 +1022,7 @@ fileInput.addEventListener('change', async () => {
   }
 });
 
-// Перетаскивание файлов (Drag-and-Drop)
+// Drag-and-Drop
 appScreen.addEventListener('dragenter', (e) => {
   if (!e.dataTransfer?.types?.includes('Files')) return;
   e.preventDefault();
@@ -537,11 +1056,10 @@ appScreen.addEventListener('drop', async (e) => {
   }
 });
 
-// Запрещаем браузеру открывать файл, если его случайно бросили мимо области
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => e.preventDefault());
 
-// Вставка скриншотов (Win + Shift + S) и файлов из буфера обмена по Ctrl + V
+// Вставка скриншотов и файлов из буфера по Ctrl+V
 document.addEventListener('paste', async (e) => {
   if (!currentUser || appScreen.classList.contains('hidden')) return;
 
@@ -549,7 +1067,6 @@ document.addEventListener('paste', async (e) => {
   if (!clipboardData) return;
 
   let pastedFiles = Array.from(clipboardData.files || []);
-
   if (pastedFiles.length === 0 && clipboardData.items) {
     for (const item of clipboardData.items) {
       if (item.kind === 'file') {

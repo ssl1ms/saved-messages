@@ -1,4 +1,4 @@
-const CACHE_NAME = 'saved-messages-v1';
+const CACHE_NAME = 'saved-messages-v2';
 const APP_SHELL = [
   './',
   './index.html',
@@ -31,13 +31,14 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-
-  // Кэшируем только GET-запросы к нашему сайту; запросы к Supabase не перехватываем
   if (request.method !== 'GET') return;
-  const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
 
-  // Стратегия Network-First: сначала берём свежее из сети, если оффлайн — отдаём из кэша
+  const url = new URL(request.url);
+  const isLocalAsset = url.origin === self.location.origin;
+  const isSupabaseCdn = url.href.startsWith('https://cdn.jsdelivr.net/npm/@supabase/');
+
+  if (!isLocalAsset && !isSupabaseCdn) return;
+
   event.respondWith(
     fetch(request)
       .then((networkResponse) => {

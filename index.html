@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#0f172a">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -12,7 +12,6 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="stylesheet" href="./style.css">
-  <!-- Подключаем официальную библиотеку Supabase через CDN (без npm и сборки) -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
@@ -36,7 +35,15 @@
 
         <div class="field">
           <label for="password-input">Пароль</label>
-          <input type="password" id="password-input" placeholder="••••••••" autocomplete="current-password" required>
+          <div class="password-wrap">
+            <input type="password" id="password-input" placeholder="••••••••" autocomplete="current-password" required>
+            <button type="button" id="toggle-password-btn" class="toggle-password-btn" title="Показать пароль" aria-label="Показать пароль">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+            </button>
+          </div>
         </div>
 
         <div id="auth-error" class="auth-error hidden"></div>
@@ -46,10 +53,10 @@
     </div>
   </main>
 
-  <!-- 2. ЭКРАН МЕССЕНДЖЕРА (скрыт до входа) -->
+  <!-- 2. ЭКРАН МЕССЕНДЖЕРА -->
   <div id="app-screen" class="app-screen hidden">
 
-    <!-- Оверлей при перетаскивании файла мышкой (Drag-and-Drop) -->
+    <!-- Оверлей Drag-and-Drop -->
     <div id="drop-overlay" class="drop-overlay hidden">
       <div class="drop-box">
         <svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -77,22 +84,69 @@
           </div>
         </div>
       </div>
-      <button type="button" id="logout-btn" class="btn-logout" title="Выйти из аккаунта">Выйти</button>
+
+      <div class="header-actions">
+        <button type="button" id="search-toggle-btn" class="icon-btn" title="Поиск и фильтры" aria-label="Поиск">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+        </button>
+        <button type="button" id="logout-btn" class="btn-logout" title="Выйти из аккаунта">Выйти</button>
+      </div>
     </header>
+
+    <!-- Панель поиска и фильтров -->
+    <div id="search-bar" class="search-bar hidden">
+      <div class="search-input-wrap">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input type="search" id="search-input" placeholder="Поиск по заметкам и файлам..." autocomplete="off">
+        <button type="button" id="search-clear-btn" class="search-clear-btn hidden" title="Очистить">×</button>
+      </div>
+      <div id="filter-chips" class="filter-chips">
+        <button type="button" class="filter-chip active" data-filter="all">Все</button>
+        <button type="button" class="filter-chip" data-filter="image">Фото</button>
+        <button type="button" class="filter-chip" data-filter="file">Файлы</button>
+        <button type="button" class="filter-chip" data-filter="link">Ссылки</button>
+      </div>
+    </div>
 
     <!-- Лента сообщений -->
     <section id="messages-container" class="messages-container">
       <div id="empty-state" class="empty-state hidden">
         <p>Здесь пока пусто.</p>
-        <span>Напишите заметку, вставьте ссылку или перетащите сюда любой файл.</span>
+        <span>Напишите заметку, вставьте ссылку, Ctrl+V скриншот или перетащите сюда файл.</span>
+      </div>
+      <div id="search-empty-state" class="empty-state hidden">
+        <p>Ничего не найдено</p>
+        <span>Попробуйте изменить запрос или сбросить фильтр.</span>
       </div>
       <div id="messages-list" class="messages-list"></div>
     </section>
 
+    <!-- Кнопка прокрутки вниз -->
+    <button type="button" id="scroll-bottom-btn" class="scroll-bottom-btn hidden" title="Вниз" aria-label="Прокрутить вниз">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="6 9 12 15 18 9"></polyline>
+      </svg>
+    </button>
+
     <!-- Индикатор загрузки файла -->
     <div id="upload-status" class="upload-status hidden">Загрузка файла...</div>
 
-    <!-- Панель ввода сообщения -->
+    <!-- Баннер редактирования сообщения -->
+    <div id="edit-banner" class="edit-banner hidden">
+      <div class="edit-banner-info">
+        <span class="edit-banner-title">Редактирование</span>
+        <span id="edit-preview-text" class="edit-banner-preview"></span>
+      </div>
+      <button type="button" id="cancel-edit-btn" class="edit-cancel-btn" title="Отменить редактирование">×</button>
+    </div>
+
+    <!-- Панель ввода -->
     <form id="composer-form" class="composer">
       <input type="file" id="file-input" multiple class="hidden">
 
@@ -119,9 +173,35 @@
 
   </div>
 
+  <!-- Lightbox для полноэкранного просмотра фото -->
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true">
+    <div class="lightbox-toolbar">
+      <span id="lightbox-caption" class="lightbox-caption"></span>
+      <div class="lightbox-actions">
+        <button type="button" id="lightbox-download-btn" class="lightbox-btn">Скачать</button>
+        <button type="button" id="lightbox-close-btn" class="lightbox-btn lightbox-close" title="Закрыть (Esc)">×</button>
+      </div>
+    </div>
+    <img id="lightbox-img" class="lightbox-img" alt="Просмотр изображения">
+  </div>
+
+  <!-- Модальное окно подтверждения удаления -->
+  <div id="confirm-modal" class="confirm-modal hidden" role="dialog" aria-modal="true">
+    <div class="confirm-card">
+      <h3>Удалить заметку?</h3>
+      <p id="confirm-text">Это действие нельзя отменить.</p>
+      <div class="confirm-actions">
+        <button type="button" id="confirm-cancel-btn" class="btn-secondary">Отмена</button>
+        <button type="button" id="confirm-ok-btn" class="btn-danger">Удалить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Контейнер всплывающих уведомлений -->
+  <div id="toast-container" class="toast-container"></div>
+
   <script src="./app.js"></script>
   <script>
-    // Регистрируем Service Worker только на веб-сервере (HTTPS), чтобы не мешало локальному открытию file://
     if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js')

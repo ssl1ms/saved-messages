@@ -17,10 +17,23 @@ const loginBtn = document.getElementById('login-btn');
 const logoutBtn = document.getElementById('logout-btn');
 
 const searchToggleBtn = document.getElementById('search-toggle-btn');
-const searchBar = document.getElementById('search-bar');
+const searchBarWrap = document.getElementById('search-bar-wrap');
 const searchInput = document.getElementById('search-input');
 const searchClearBtn = document.getElementById('search-clear-btn');
 const filterChips = document.getElementById('filter-chips');
+
+const pinnedBarWrap = document.getElementById('pinned-bar-wrap');
+const pinnedBar = document.getElementById('pinned-bar');
+const pinSegments = document.getElementById('pin-segments');
+const pinnedPreview = document.getElementById('pinned-preview');
+const pinnedListBtn = document.getElementById('pinned-list-btn');
+
+const pinnedModal = document.getElementById('pinned-modal');
+const pinnedModalCount = document.getElementById('pinned-modal-count');
+const pinnedModalList = document.getElementById('pinned-modal-list');
+const pinnedModalClose = document.getElementById('pinned-modal-close');
+const pinnedModalFooter = document.getElementById('pinned-modal-footer');
+const unpinAllBtn = document.getElementById('unpin-all-btn');
 
 const messagesContainer = document.getElementById('messages-container');
 const messagesList = document.getElementById('messages-list');
@@ -64,6 +77,7 @@ let activeFilter = 'all';
 let editingMessageId = null;
 let pendingDeleteMsg = null;
 let lightboxMsg = null;
+let activePinIndex = 0;
 
 const signedUrlCache = new Map();
 
@@ -139,6 +153,13 @@ function formatDateLabel(dateKey) {
   const options = { day: 'numeric', month: 'long' };
   if (y !== now.getFullYear()) options.year = 'numeric';
   return date.toLocaleDateString('ru-RU', options);
+}
+
+function getMessagePreview(msg) {
+  if (msg.content) return msg.content.replace(/\s+/g, ' ').trim();
+  if (msg.mime_type?.startsWith('image/')) return `Фото${msg.file_name ? `: ${msg.file_name}` : ''}`;
+  if (msg.file_name) return `Файл: ${msg.file_name}`;
+  return 'Сообщение';
 }
 
 function formatFileSize(bytes) {
@@ -256,8 +277,11 @@ function handleSession(session) {
   } else {
     currentUser = null;
     allMessages = [];
+    activePinIndex = 0;
     signedUrlCache.clear();
     cancelEdit();
+    closePinnedModal();
+    updatePinnedUI();
     unsubscribeFromRealtime();
     appScreen.classList.add('hidden');
     authScreen.classList.remove('hidden');
@@ -359,6 +383,237 @@ function unsubscribeFromRealtime() {
   }
 }
 
+// === ЗАКРЕПЛЁННЫЕ СООБЩЕНИЯ ===
+function getPinnedMessages() {
+  // Сортируем от самого свежего (индекс 0) к более ранним
+  return allMessages
+    .filter((m) => Boolean(m.is_pinned))
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+}
+
+function renderPinSegments(total, activeIdx) {
+  pinSegments.innerHTML = '';
+  const visibleCount = Math.min(total, 5);
+  const mappedActiveSlot =
+    total <= 1
+      ? 0
+      : total <= 5
+        ? activeIdx
+        : Math.round((activeIdx / (total - 1)) * (visibleCount - 1));
+
+  // Рисуем сверху вниз: верхний сегмент — самый старый закреп, нижний — самый свежий
+  for (let slot = visibleCount - 1; slot >= 0; slot--) {
+    const seg = document.createElement('span');
+    seg.className = 'pin-segment' + (slot === mappedActiveSlot ? ' active' : '');
+    pinSegments.appendChild(seg);
+  }
+}
+
+function updatePinnedUI() {
+  const pinned = getPinnedMessages();
+
+  if (pinned.length === 0) {
+    activePinIndex = 0;
+    pinnedBarWrap.classList.remove('open');
+    pinnedBarWrap.setAttribute('aria-hidden', 'true');
+    appScreen.classList.remove('has-pinned');
+
+    if (pinnedModal.classList.contains('is-open')) {
+      closePinnedModal();
+    }
+    return;
+  }
+
+  if (activePinIndex >= pinned.length) {
+    activePinIndex = 0;
+  }
+
+  const currentPinned = pinned[activePinIndex];
+  pinnedPreview.textContent = getMessagePreview(currentPinned);
+  renderPinSegments(pinned.length, activePinIndex);
+
+  pinnedBarWrap.classList.add('open');
+  pinnedBarWrap.setAttribute('aria-hidden', 'false');
+  appScreen.classList.add('has-pinned');
+
+  if (pinnedModal.classList.contains('is-open')) {
+    renderPinnedModalList();
+  }
+}
+
+function jumpToMessage(msgId) {
+  const targetMsg = allMessages.find((m) => m.id === msgId);
+  if (!targetMsg) return;
+
+  // Если сообщение скрыто активным поиском или фильтром — сбрасываем, чтобы показать
+  if (!matchesFilter(targetMsg)) {
+    searchQuery = '';
+    activeFilter = 'all';
+    searchInput.value = '';
+    searchClearBtn.classList.add('hidden');
+    filterChips.querySelectorAll('.filter-chip').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.filter === 'all');
+    });
+    updateFilterGlider();
+    renderAllMessages();
+  }
+
+  const el = document.getElementById(`msg-${msgId}`);
+  if (!el) return;
+
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+  el.classList.remove('pin-target-highlight');
+  void el.offsetWidth; // перезапуск анимации
+  el.classList.add('pin-target-highlight');
+
+  setTimeout(() => {
+    el.classList.remove('pin-target-highlight');
+  }, 1500);
+}
+
+pinnedBar.addEventListener('click', () => {
+  const pinned = getPinnedMessages();
+  if (pinned.length === 0) return;
+
+  const target = pinned[activePinIndex];
+  jumpToMessage(target.id);
+
+  if (pinned.length > 1) {
+    activePinIndex = (activePinIndex + 1) % pinned.length;
+    updatePinnedUI();
+  }
+});
+
+pinnedBar.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    pinnedBar.click();
+  }
+});
+
+function openPinnedModal() {
+  renderPinnedModalList();
+  pinnedModal.classList.add('is-open');
+  pinnedModal.setAttribute('aria-hidden', 'false');
+}
+
+function closePinnedModal() {
+  pinnedModal.classList.remove('is-open');
+  pinnedModal.setAttribute('aria-hidden', 'true');
+}
+
+function renderPinnedModalList() {
+  const pinned = getPinnedMessages();
+  pinnedModalCount.textContent = String(pinned.length);
+  pinnedModalList.innerHTML = '';
+
+  pinnedModalFooter.classList.toggle('hidden', pinned.length <= 1);
+
+  pinned.forEach((msg, index) => {
+    const item = document.createElement('div');
+    item.className = 'pinned-item';
+
+    const body = document.createElement('div');
+    body.className = 'pinned-item-body';
+
+    const textEl = document.createElement('div');
+    textEl.className = 'pinned-item-text';
+    textEl.textContent = getMessagePreview(msg);
+
+    const metaEl = document.createElement('div');
+    metaEl.className = 'pinned-item-meta';
+    metaEl.textContent = `${formatDateLabel(getDateKey(msg.created_at))}, ${formatTime(msg.created_at)}`;
+
+    body.appendChild(textEl);
+    body.appendChild(metaEl);
+
+    const unpinBtn = document.createElement('button');
+    unpinBtn.type = 'button';
+    unpinBtn.className = 'pinned-item-unpin';
+    unpinBtn.title = 'Открепить';
+    unpinBtn.innerHTML = '×';
+    unpinBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      togglePinMessage(msg, false);
+    });
+
+    item.appendChild(body);
+    item.appendChild(unpinBtn);
+
+    item.addEventListener('click', () => {
+      activePinIndex = index;
+      updatePinnedUI();
+      closePinnedModal();
+      setTimeout(() => jumpToMessage(msg.id), 140);
+    });
+
+    pinnedModalList.appendChild(item);
+  });
+}
+
+pinnedListBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  openPinnedModal();
+});
+
+pinnedModalClose.addEventListener('click', closePinnedModal);
+pinnedModal.addEventListener('click', (e) => {
+  if (e.target === pinnedModal) closePinnedModal();
+});
+
+unpinAllBtn.addEventListener('click', async () => {
+  const pinnedIds = getPinnedMessages().map((m) => m.id);
+  if (pinnedIds.length === 0) return;
+
+  const { error } = await supabaseClient
+    .from('messages')
+    .update({ is_pinned: false, pinned_at: null })
+    .in('id', pinnedIds);
+
+  if (error) {
+    showToast('Не удалось открепить: ' + error.message, 'error');
+    return;
+  }
+
+  allMessages = allMessages.map((m) =>
+    m.is_pinned ? { ...m, is_pinned: false, pinned_at: null } : m
+  );
+  renderAllMessages();
+  updatePinnedUI();
+  closePinnedModal();
+  showToast('Все сообщения откреплены');
+});
+
+async function togglePinMessage(msg, forceState = null) {
+  const nextPinned = forceState !== null ? forceState : !msg.is_pinned;
+
+  const { data, error } = await supabaseClient
+    .from('messages')
+    .update({
+      is_pinned: nextPinned,
+      pinned_at: nextPinned ? new Date().toISOString() : null
+    })
+    .eq('id', msg.id)
+    .select()
+    .single();
+
+  if (error) {
+    if (error.message.includes('is_pinned')) {
+      showToast('Добавьте колонку is_pinned в Supabase (SQL)', 'error');
+    } else {
+      showToast('Ошибка закрепления: ' + error.message, 'error');
+    }
+    return;
+  }
+
+  if (data) {
+    if (nextPinned) activePinIndex = 0;
+    upsertMessageInState(data, true);
+    showToast(nextPinned ? 'Закреплено' : 'Откреплено', nextPinned ? 'success' : 'info');
+  }
+}
+
 // === ФИЛЬТРАЦИЯ И ОТРИСОВКА ===
 function matchesFilter(msg) {
   const isImage = Boolean(msg.file_path && msg.mime_type?.startsWith('image/'));
@@ -392,6 +647,7 @@ async function loadMessages() {
 
   allMessages = data || [];
   renderAllMessages();
+  updatePinnedUI();
   scrollToBottom(true);
 }
 
@@ -435,6 +691,15 @@ function appendDateDivider(dateKey) {
   divider.dataset.date = dateKey;
   divider.textContent = formatDateLabel(dateKey);
   messagesList.appendChild(divider);
+}
+
+function createPinIconSvg() {
+  return `
+    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 17v5"></path>
+      <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path>
+    </svg>
+  `;
 }
 
 function createMessageElement(msg) {
@@ -532,6 +797,14 @@ function createMessageElement(msg) {
   const actions = document.createElement('div');
   actions.className = 'msg-actions';
 
+  const pinBtn = document.createElement('button');
+  pinBtn.type = 'button';
+  pinBtn.className = 'msg-action-btn' + (msg.is_pinned ? ' pinned' : '');
+  pinBtn.title = msg.is_pinned ? 'Открепить' : 'Закрепить';
+  pinBtn.innerHTML = createPinIconSvg();
+  pinBtn.addEventListener('click', () => togglePinMessage(msg));
+  actions.appendChild(pinBtn);
+
   if (msg.content) {
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button';
@@ -575,11 +848,20 @@ function createMessageElement(msg) {
   deleteBtn.addEventListener('click', () => requestDeleteMessage(msg));
   actions.appendChild(deleteBtn);
 
+  meta.appendChild(actions);
+
+  if (msg.is_pinned) {
+    const pinBadge = document.createElement('span');
+    pinBadge.className = 'msg-pin-badge';
+    pinBadge.title = 'Закреплено';
+    pinBadge.innerHTML = createPinIconSvg();
+    meta.appendChild(pinBadge);
+  }
+
   const timeSpan = document.createElement('span');
   timeSpan.textContent = formatTime(msg.created_at);
-
-  meta.appendChild(actions);
   meta.appendChild(timeSpan);
+
   bubble.appendChild(meta);
 
   return bubble;
@@ -601,6 +883,7 @@ function upsertMessageInState(msg, isUpdate = false) {
     } else if (matchesFilter(msg)) {
       renderAllMessages();
     }
+    updatePinnedUI();
     return;
   }
 
@@ -608,10 +891,13 @@ function upsertMessageInState(msg, isUpdate = false) {
 
   if (isUpdate) {
     renderAllMessages();
+    updatePinnedUI();
     return;
   }
 
   emptyState.classList.add('hidden');
+  updatePinnedUI();
+
   if (!matchesFilter(msg)) return;
 
   searchEmptyState.classList.add('hidden');
@@ -659,6 +945,7 @@ function removeMessageById(id) {
     searchEmptyState.classList.remove('hidden');
   }
 
+  updatePinnedUI();
   updateScrollButton();
 }
 
@@ -933,14 +1220,15 @@ function restoreDraft() {
 
 // === ПОИСК И ФИЛЬТРЫ ===
 searchToggleBtn.addEventListener('click', () => {
-  const isOpen = !searchBar.classList.contains('hidden');
-  searchBar.classList.toggle('hidden', isOpen);
+  const isOpen = searchBarWrap.classList.contains('open');
+  searchBarWrap.classList.toggle('open', !isOpen);
+  searchBarWrap.setAttribute('aria-hidden', String(isOpen));
   searchToggleBtn.classList.toggle('active', !isOpen);
   appScreen.classList.toggle('search-open', !isOpen);
 
   if (!isOpen) {
     requestAnimationFrame(updateFilterGlider);
-    searchInput.focus();
+    setTimeout(() => searchInput.focus(), 80);
   } else if (searchQuery || activeFilter !== 'all') {
     searchQuery = '';
     activeFilter = 'all';
@@ -949,6 +1237,7 @@ searchToggleBtn.addEventListener('click', () => {
     filterChips.querySelectorAll('.filter-chip').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.filter === 'all');
     });
+    updateFilterGlider();
     renderAllMessages();
   }
 });
@@ -1006,6 +1295,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (!lightbox.classList.contains('hidden')) {
       closeLightbox();
+    } else if (pinnedModal.classList.contains('is-open')) {
+      closePinnedModal();
     } else if (!confirmModal.classList.contains('hidden')) {
       closeConfirmModal();
     } else if (editingMessageId) {

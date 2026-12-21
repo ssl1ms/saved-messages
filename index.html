@@ -68,7 +68,7 @@
       </div>
     </div>
 
-    <!-- Верхний парящий стек (Шапка + Поиск) -->
+    <!-- Верхний парящий стек (Шапка -> Поиск -> Закреп) -->
     <div class="top-floating-stack">
       <header class="app-header glass-pill">
         <div class="header-left">
@@ -97,28 +97,57 @@
         </div>
       </header>
 
-      <!-- Панель поиска и фильтров (как на 2-м референсе) -->
-      <div id="search-bar" class="search-bar hidden">
-        <div class="search-input-wrap glass-pill">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="11" cy="11" r="8"></circle>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-          </svg>
-          <input type="search" id="search-input" placeholder="Поиск по заметкам и файлам..." autocomplete="off">
-          <button type="button" id="search-clear-btn" class="search-clear-btn hidden" title="Очистить">×</button>
-        </div>
+      <!-- Панель поиска и фильтров (плавно раскрывается, сдвигая закреп вниз) -->
+      <div id="search-bar-wrap" class="collapsible-stack" aria-hidden="true">
+        <div class="collapsible-inner">
+          <div id="search-bar" class="search-bar">
+            <div class="search-input-wrap glass-pill">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input type="search" id="search-input" placeholder="Поиск по заметкам и файлам..." autocomplete="off">
+              <button type="button" id="search-clear-btn" class="search-clear-btn hidden" title="Очистить">×</button>
+            </div>
 
-        <div id="filter-chips" class="filter-chips glass-pill">
-          <span class="filter-glider" aria-hidden="true"></span>
-          <button type="button" class="filter-chip active" data-filter="all">Все</button>
-          <button type="button" class="filter-chip" data-filter="image">Фото</button>
-          <button type="button" class="filter-chip" data-filter="file">Файлы</button>
-          <button type="button" class="filter-chip" data-filter="link">Ссылки</button>
+            <div id="filter-chips" class="filter-chips glass-pill">
+              <span class="filter-glider" aria-hidden="true"></span>
+              <button type="button" class="filter-chip active" data-filter="all">Все</button>
+              <button type="button" class="filter-chip" data-filter="image">Фото</button>
+              <button type="button" class="filter-chip" data-filter="file">Файлы</button>
+              <button type="button" class="filter-chip" data-filter="link">Ссылки</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Плашка закреплённого сообщения (как на референсе) -->
+      <div id="pinned-bar-wrap" class="collapsible-stack" aria-hidden="true">
+        <div class="collapsible-inner">
+          <div id="pinned-bar" class="pinned-bar glass-pill" role="button" tabindex="0" title="Нажмите, чтобы перейти к закрепу">
+            <div id="pin-segments" class="pin-segments" aria-hidden="true"></div>
+
+            <div class="pinned-content">
+              <div class="pinned-title">Закреплённое сообщение</div>
+              <div id="pinned-preview" class="pinned-preview"></div>
+            </div>
+
+            <button type="button" id="pinned-list-btn" class="pinned-list-btn" title="Все закреплённые сообщения" aria-label="Открыть список закреплённых сообщений">
+              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="3" y1="8.5" x2="9" y2="8.5"></line>
+                <line x1="3" y1="12" x2="8" y2="12"></line>
+                <line x1="3" y1="15.5" x2="10" y2="15.5"></line>
+                <path d="M14 5.5h6"></path>
+                <path d="M15 5.5v4l-1.6 2.1v.9h7.2v-.9L19 9.5v-4"></path>
+                <line x1="17" y1="12.5" x2="17" y2="18.5"></line>
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
     </div>
 
-    <!-- Лента сообщений (прокручивается под парящими элементами) -->
+    <!-- Лента сообщений -->
     <section id="messages-container" class="messages-container">
       <div id="empty-state" class="empty-state hidden">
         <div class="empty-glass glass-surface">
@@ -181,6 +210,25 @@
 
   </div>
 
+  <!-- Мини-окно со списком закреплённых сообщений (плавное открытие и закрытие) -->
+  <div id="pinned-modal" class="pinned-modal" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="pinned-modal-card glass-surface">
+      <div class="pinned-modal-header">
+        <div class="pinned-modal-title-wrap">
+          <h3>Закреплённые</h3>
+          <span id="pinned-modal-count" class="pinned-count-badge">0</span>
+        </div>
+        <button type="button" id="pinned-modal-close" class="icon-btn glass-icon-btn" title="Закрыть (Esc)">×</button>
+      </div>
+
+      <div id="pinned-modal-list" class="pinned-modal-list"></div>
+
+      <div id="pinned-modal-footer" class="pinned-modal-footer hidden">
+        <button type="button" id="unpin-all-btn" class="unpin-all-btn">Открепить все</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Lightbox для фото -->
   <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true">
     <div class="lightbox-toolbar">
@@ -193,7 +241,7 @@
     <img id="lightbox-img" class="lightbox-img" alt="Просмотр изображения">
   </div>
 
-  <!-- Модальное окно подтверждения -->
+  <!-- Модальное окно подтверждения удаления -->
   <div id="confirm-modal" class="confirm-modal hidden" role="dialog" aria-modal="true">
     <div class="confirm-card glass-surface">
       <h3>Удалить заметку?</h3>
